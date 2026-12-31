@@ -2,12 +2,27 @@ package com.example.boogleapp
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.TypedValue
-import android.view.*
-import android.widget.*
+import android.view.LayoutInflater
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.AbsListView
+import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
+import android.widget.Button
+import android.widget.GridView
+import android.widget.ListView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.lifecycle.lifecycleScope
@@ -17,139 +32,69 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-
 class MainActivity : AppCompatActivity() {
 
-    lateinit var gridView: GridView;
-    lateinit var listView: ListView;
-    lateinit var toolbar: Toolbar;
-    lateinit var timerText: TextView;
-
-    val diceSet = arrayOf(
-        "AAEIOT",
-        "ABILRT",
-        "ABJMOQ",
-        "ACDEMP",
-        "ACELRS",
-        "ADENVZ",
-        "AFIORX",
-        "AIMORS",
-        "DENOST",
-        "EEFHIS",
-        "EGINTV",
-        "EGLNUY",
-        "EHINRS",
-        "EILRUW",
-        "EKNOTU",
-        "ELPSTU"
-    )
-
-    val diceSet5 = arrayOf(
-        "MDNSNH",
-        "GFSTEY",
-        "LMTRXS",
-        "TTRSCH",
-        "BMLNDL",
-        "TMRDBT",
-        "EIUEAO",
-        "RLXSSB",
-        "NAATEQ",
-        "TCJFSH",
-        "IEEAOA",
-        "NDHSNM",
-        "IAAIEO",
-        "OEUEIA",
-        "LCPRJS",
-        "DSTLSM",
-        "NKLPFN",
-        "DWRNLP",
-        "RZNNTQ",
-        "RGLRVF",
-        "RVCGRT",
-        "IIOEAE",
-        "EUIAEO",
-        "UIAEOA",
-        "NSEVAE"
-    )
-
-    private var letterGridValues = arrayOf(
-        "A", "B", "C", "D",
-        "A", "B", "C", "D",
-        "A", "B", "C", "D",
-        "A", "B", "C", "D",
-    )
-
-    private var testGrid = arrayOf(
-        "N", "L", "Y", "A",
-        "F", "O", "U", "H",
-        "I", "O", "N", "D",
-        "A", "Q", "V", "T"
-    )
-
+    private lateinit var gridView: GridView
+    private lateinit var listView: ListView
+    private lateinit var timerText: TextView
     private lateinit var solveButton: Button
+
+    /** Settings currently applied to the board/timer; compared with the stored ones in onResume. */
+    private lateinit var settings: GameSettings
+
+    /** Size of the board currently displayed (differs from settings until onResume applies them). */
+    private var gridSize = 4
+    /** gridSize × gridSize letters, row by row. */
+    private var gridLetters = arrayOf<String>()
+
     private var solveJob: Job? = null
     private var wordsFound = arrayOf<String>()
     private var solved = false
-
-    /** Settings currently applied to the board/timer; compared with stored ones in onResume. */
-    private lateinit var settings: GameSettings
-    /** Size of the board currently displayed (may differ from settings until onResume applies them). */
-    private var gridSize = 4
 
     private var countDown: CountDownTimer? = null
     /** elapsedRealtime() at which the running timer ends; 0 when the timer is idle. */
     private var timerEndAt = 0L
     private var timerFinished = false
 
-    /** Grid cells: square, sized from the space the grid has, letter scaled to the cell. */
-    inner class MyAdapter(private val context: Context, private val letters: Array<String>) : BaseAdapter() {
-        private val cellSize = (minOf(gridView.width, gridView.height) / gridSize).coerceAtLeast(1)
-
-        override fun getCount(): Int = letters.size
-        override fun getItem(position: Int): Any = letters[position]
-        override fun getItemId(position: Int): Long = position.toLong()
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = convertView ?: LayoutInflater.from(context).inflate(R.layout.mytextview, parent, false)
-            view.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellSize)
-            val letter = view.findViewById<TextView>(R.id.letter)
-            letter.text = letters[position]
-            letter.setTextSize(TypedValue.COMPLEX_UNIT_PX, cellSize * 0.6f)
-            return view
-        }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putInt("gridSize", gridSize)
-        outState.putStringArray("gridLetters", letterGridValues)
-        outState.putStringArray("wordsFound", wordsFound)
-        outState.putBoolean("solved", solved)
-        outState.putLong("timerEndAt", timerEndAt)
-        outState.putBoolean("timerFinished", timerFinished)
-    }
+    // ---- Lifecycle ----
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        applySystemBarInsets(findViewById(R.id.toolbar))
+
+        val toolbar = findViewById<Toolbar>(R.id.toolbar)
+        applySystemBarInsets(toolbar)
+        setSupportActionBar(toolbar)
+
+        gridView = findViewById(R.id.letterGrid)
+        listView = findViewById(R.id.listWords)
+        timerText = findViewById(R.id.timerText)
+        solveButton = findViewById(R.id.button2)
+
+        // The grid's size settles after the first layout (system bar insets, rotation): resize the cells.
+        gridView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) gridView.post { refreshGridCells() }
+        }
+
+        // Start loading the dictionary now (once per process) so that "Solve" is instant.
+        lifecycleScope.launch(Dispatchers.IO) { Dictionary.get(applicationContext) }
 
         settings = GameSettings.load(this)
-        setupAll()
 
-        val letters = savedInstanceState?.getStringArray("gridLetters")
+        val letters = savedInstanceState?.getStringArray(STATE_GRID_LETTERS)
         if (savedInstanceState != null && letters != null) {
-            gridSize = savedInstanceState.getInt("gridSize", settings.boardSize)
-            letterGridValues = letters
-            wordsFound = savedInstanceState.getStringArray("wordsFound") ?: arrayOf()
-            solved = savedInstanceState.getBoolean("solved")
-            show_grid()
-            show_solutions()
-            timerEndAt = savedInstanceState.getLong("timerEndAt")
-            timerFinished = savedInstanceState.getBoolean("timerFinished")
+            gridSize = savedInstanceState.getInt(STATE_GRID_SIZE, settings.boardSize)
+            gridLetters = letters
+            wordsFound = savedInstanceState.getStringArray(STATE_WORDS_FOUND) ?: arrayOf()
+            solved = savedInstanceState.getBoolean(STATE_SOLVED)
+            showGrid()
+            showSolutions()
+            timerEndAt = savedInstanceState.getLong(STATE_TIMER_END_AT)
+            timerFinished = savedInstanceState.getBoolean(STATE_TIMER_FINISHED)
             restoreTimer()
         } else {
             gridSize = settings.boardSize
-            reset_grid()
+            newGrid()
             resetTimer()
         }
     }
@@ -161,15 +106,26 @@ class MainActivity : AppCompatActivity() {
         settings = GameSettings.load(this)
         if (settings.boardSize != gridSize) {
             gridSize = settings.boardSize
-            reset_grid()
+            newGrid()
         } else if (solved && (settings.minWordLength != old.minWordLength ||
                     settings.returnLetters != old.returnLetters ||
-                    settings.goThroughEdges != old.goThroughEdges)) {
-            solve_grid()
+                    settings.goThroughEdges != old.goThroughEdges)
+        ) {
+            solveGrid()
         }
         if (settings.timerSeconds != old.timerSeconds && timerEndAt == 0L && !timerFinished) {
             resetTimer()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_GRID_SIZE, gridSize)
+        outState.putStringArray(STATE_GRID_LETTERS, gridLetters)
+        outState.putStringArray(STATE_WORDS_FOUND, wordsFound)
+        outState.putBoolean(STATE_SOLVED, solved)
+        outState.putLong(STATE_TIMER_END_AT, timerEndAt)
+        outState.putBoolean(STATE_TIMER_FINISHED, timerFinished)
     }
 
     override fun onDestroy() {
@@ -177,33 +133,8 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    fun setupAll(){
-        toolbar = findViewById(R.id.toolbar);
-        setSupportActionBar(toolbar);
-
-        gridView = findViewById(R.id.letterGrid);
-        listView = findViewById(R.id.listWords);
-        timerText = findViewById(R.id.timerText)
-
-        solveButton = findViewById(R.id.button2)
-        // The grid's size settles after the first layout (system bar insets, rotation): resize the cells.
-        gridView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if (r - l != or - ol || b - t != ob - ot) gridView.post { refreshGridCells() }
-        }
-
-        // Start loading the dictionary now (once per process) so that "Solve" is instant.
-        lifecycleScope.launch(Dispatchers.IO) { Dictionary.get(applicationContext) }
-    }
-
-    fun reset_grid(){
-        solveJob?.cancel()
-        generate_grid()
-        show_grid()
-        clear_list_view()
-    }
-
-    override fun onCreateOptionsMenu(menu: Menu?): Boolean {
-        menuInflater.inflate(R.menu.menubar,menu)
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menubar, menu)
         return true
     }
 
@@ -215,46 +146,11 @@ class MainActivity : AppCompatActivity() {
         return super.onOptionsItemSelected(item)
     }
 
-    fun generate_grid(){
-        diceSet.shuffle()
-        letterGridValues = Array(gridSize*gridSize){"0"}
-        if (gridSize == 4){
-            for (i in letterGridValues.indices){
-                letterGridValues[i] = diceSet[i].random().toString()
-            }
-        }else if (gridSize==5){
-            diceSet5.shuffle()
-            for (i in letterGridValues.indices){
-                letterGridValues[i] = diceSet5[i].random().toString()
-            }
-        }else{
-            for (i in letterGridValues.indices){
-                letterGridValues[i] = diceSet.random().random().toString()
-            }
-        }
-    }
+    // ---- Buttons (android:onClick in the layouts) ----
 
-    fun show_grid(){
-        gridView.numColumns = gridSize
-        refreshGridCells()
-    }
+    fun onClickGenerate(view: View) = newGrid()
 
-    /** (Re)creates the grid cells; their size depends on the grid's measured size. */
-    private fun refreshGridCells() {
-        if (gridView.width > 0 && gridView.height > 0) {
-            gridView.adapter = MyAdapter(this, letterGridValues)
-        }
-    }
-
-    fun onClickGenerate(view: View){
-        reset_grid()
-    }
-
-    fun onClickSolve(view: View){
-        solve_grid()
-    }
-
-    // ---- Timer ----
+    fun onClickSolve(view: View) = solveGrid()
 
     fun onClickTimer(view: View) {
         if (timerEndAt != 0L || timerFinished) {
@@ -264,6 +160,89 @@ class MainActivity : AppCompatActivity() {
             restoreTimer()
         }
     }
+
+    // ---- Grid ----
+
+    private fun newGrid() {
+        solveJob?.cancel()
+        gridLetters = rollDice(gridSize)
+        showGrid()
+        clearSolutions()
+    }
+
+    private fun showGrid() {
+        gridView.numColumns = gridSize
+        refreshGridCells()
+    }
+
+    /** (Re)creates the grid cells; their size depends on the grid's measured size. */
+    private fun refreshGridCells() {
+        if (gridView.width > 0 && gridView.height > 0) {
+            gridView.adapter = LetterGridAdapter(this, gridLetters)
+        }
+    }
+
+    /** Grid cells: square, sized from the space the grid has, letter scaled to the cell. */
+    private inner class LetterGridAdapter(
+        private val context: Context,
+        private val letters: Array<String>,
+    ) : BaseAdapter() {
+        private val cellSize = (minOf(gridView.width, gridView.height) / gridSize).coerceAtLeast(1)
+
+        override fun getCount(): Int = letters.size
+        override fun getItem(position: Int): Any = letters[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val view = convertView
+                ?: LayoutInflater.from(context).inflate(R.layout.mytextview, parent, false)
+            view.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellSize)
+            val letter = view.findViewById<TextView>(R.id.letter)
+            letter.text = letters[position]
+            letter.setTextSize(TypedValue.COMPLEX_UNIT_PX, cellSize * 0.6f)
+            return view
+        }
+    }
+
+    // ---- Solver ----
+
+    private fun solveGrid() {
+        solveJob?.cancel()
+        val grid = gridLetters.clone()
+        val size = gridSize
+        val rules = settings
+        solveButton.isEnabled = false
+        solveJob = lifecycleScope.launch {
+            try {
+                val words = withContext(Dispatchers.Default) {
+                    val dictionary = Dictionary.get(applicationContext)
+                    Solver(
+                        dictionary, grid, size, rules.minWordLength,
+                        rules.returnLetters, rules.goThroughEdges
+                    ).solve()
+                }
+                wordsFound = words.toTypedArray()
+                solved = true
+                showSolutions()
+            } finally {
+                solveButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun showSolutions() {
+        listView.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, wordsFound)
+        supportActionBar?.subtitle =
+            if (solved) resources.getQuantityString(R.plurals.words_found, wordsFound.size, wordsFound.size)
+            else null
+    }
+
+    private fun clearSolutions() {
+        wordsFound = arrayOf()
+        solved = false
+        showSolutions()
+    }
+
+    // ---- Timer ----
 
     /** Stops the timer and shows the full configured time. */
     private fun resetTimer() {
@@ -283,24 +262,26 @@ class MainActivity : AppCompatActivity() {
         when {
             timerFinished -> timerText.setText(R.string.timer_stop)
             timerEndAt == 0L -> showTime(settings.timerSeconds * 1000)
-            remaining <= 0 -> onTimerFinished()
+            // Ended while the activity was being recreated: no late vibration.
+            remaining <= 0 -> onTimerFinished(vibrate = false)
             else -> {
                 showTime(remaining)
                 countDown = object : CountDownTimer(remaining, 250) {
                     override fun onTick(millisUntilFinished: Long) = showTime(millisUntilFinished)
-                    override fun onFinish() = onTimerFinished()
+                    override fun onFinish() = onTimerFinished(vibrate = true)
                 }.start()
             }
         }
         updateKeepScreenOn()
     }
 
-    private fun onTimerFinished() {
+    private fun onTimerFinished(vibrate: Boolean) {
         countDown = null
         timerEndAt = 0L
         timerFinished = true
         timerText.setText(R.string.timer_stop)
         updateKeepScreenOn()
+        if (vibrate) vibrate()
     }
 
     private fun showTime(millis: Long) {
@@ -314,46 +295,58 @@ class MainActivity : AppCompatActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    // ---- Solver ----
-
-    fun solve_grid() {
-        solveJob?.cancel()
-        val grid = letterGridValues.clone()
-        val size = gridSize
-        val rules = settings
-        solveButton.isEnabled = false
-        solveJob = lifecycleScope.launch {
-            try {
-                val words = withContext(Dispatchers.Default) {
-                    val dictionary = Dictionary.get(applicationContext)
-                    Solver(dictionary, grid, size, rules.minWordLength,
-                        rules.returnLetters, rules.goThroughEdges).solve()
-                }
-                wordsFound = words.toTypedArray()
-                solved = true
-                show_solutions()
-            } finally {
-                solveButton.isEnabled = true
-            }
+    private fun vibrate() {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(VibratorManager::class.java).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+        if (!vibrator.hasVibrator()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createWaveform(VIBRATION_PATTERN, -1))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(VIBRATION_PATTERN, -1)
         }
     }
 
-    fun show_solutions(){
-        listView.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, wordsFound)
-        supportActionBar?.subtitle =
-            if (solved) resources.getQuantityString(R.plurals.words_found, wordsFound.size, wordsFound.size)
-            else null
+    companion object {
+        private const val STATE_GRID_SIZE = "gridSize"
+        private const val STATE_GRID_LETTERS = "gridLetters"
+        private const val STATE_WORDS_FOUND = "wordsFound"
+        private const val STATE_SOLVED = "solved"
+        private const val STATE_TIMER_END_AT = "timerEndAt"
+        private const val STATE_TIMER_FINISHED = "timerFinished"
 
-    }
+        /** Off/on durations in ms: two buzzes. */
+        private val VIBRATION_PATTERN = longArrayOf(0, 400, 200, 400)
 
-    fun clear_list_view(){
-        var blank_list = arrayOf<String>()
+        /** 16 dice for a 4×4 board. */
+        private val DICE_4 = listOf(
+            "AAEIOT", "ABILRT", "ABJMOQ", "ACDEMP", "ACELRS", "ADENVZ", "AFIORX", "AIMORS",
+            "DENOST", "EEFHIS", "EGINTV", "EGLNUY", "EHINRS", "EILRUW", "EKNOTU", "ELPSTU",
+        )
 
-        var arrAdapt = ArrayAdapter(this, android.R.layout.simple_list_item_1 , blank_list )
+        /** 25 dice for a 5×5 board. */
+        private val DICE_5 = listOf(
+            "MDNSNH", "GFSTEY", "LMTRXS", "TTRSCH", "BMLNDL", "TMRDBT", "EIUEAO", "RLXSSB",
+            "NAATEQ", "TCJFSH", "IEEAOA", "NDHSNM", "IAAIEO", "OEUEIA", "LCPRJS", "DSTLSM",
+            "NKLPFN", "DWRNLP", "RZNNTQ", "RGLRVF", "RVCGRT", "IIOEAE", "EUIAEO", "UIAEOA",
+            "NSEVAE",
+        )
 
-        listView.setAdapter(arrAdapt);
-        wordsFound = arrayOf<String>()
-        solved = false
-        supportActionBar?.subtitle = null
+        /**
+         * Rolls a size × size board. 4×4 and 5×5 use their dice set, each die once, in random
+         * positions; other sizes roll random dice from the 4×4 set.
+         */
+        fun rollDice(size: Int): Array<String> {
+            val dice = when (size) {
+                4 -> DICE_4.shuffled()
+                5 -> DICE_5.shuffled()
+                else -> List(size * size) { DICE_4.random() }
+            }
+            return Array(size * size) { dice[it].random().toString() }
+        }
     }
 }

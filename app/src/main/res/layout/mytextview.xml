@@ -3,9 +3,7 @@
     android:id="@+id/letter"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_centerInParent="true"
-    android:layout_centerHorizontal="true"
     android:layout_gravity="center"
     android:gravity="center"
-    android:textSize="60dp"
+    android:textSize="60sp"
     android:textStyle="bold" />

@@ -31,18 +31,26 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
 | # | Issue | Status |
 |---|-------|--------|
 | 9 | "Settings" menu item loads a hard-coded test grid; `SettingsActivity` is the untouched Android Studio template (email/sync prefs) and nothing opens it. | DONE: `SettingsActivity` is now the real settings screen (board size, timer, minimum word length, both rules); the test grid item is gone |
-| 10 | Dead code: `activity_main_prev.xml`, unused imports, many `Log.d("salut", …)`, menu titles like "TimerSeconds"/"BoardSize", hard-coded strings instead of `strings.xml`. | TODO |
-| 11 | Text sizes use `dp` instead of `sp`, so they ignore the system font-size setting. | TODO |
+| 10 | Dead code: `activity_main_prev.xml`, unused imports, many `Log.d("salut", …)`, menu titles like "TimerSeconds"/"BoardSize", hard-coded strings instead of `strings.xml`. | DONE: `activity_main_prev.xml` and the duplicate landscape `mytextview.xml` deleted; `MainActivity` tidied (camelCase, no debug logs, no test grid, dice sets in a companion object, `rollDice()`); UI strings in `strings.xml` |
+| 11 | Text sizes use `dp` instead of `sp`, so they ignore the system font-size setting. | DONE: timer text in `sp`; letters are scaled to the cell size on purpose (it's a game board) |
 | 12 | Publishing blockers: `com.example.*` package is rejected by the Play Store; "Boggle" is a Hasbro trademark (app name). | WONTFIX for now: owner's decision, only matters if published |
 
 ## Feature ideas
 
 | # | Idea | Status |
 |---|------|--------|
-| F1 | Vibrate when the timer ends. | TODO |
+| F1 | Vibrate when the timer ends. | DONE: two buzzes when the timer reaches zero (not when an already-finished timer is restored after rotation) |
 | F2 | Keep the screen on while the timer runs. | DONE |
 | F3 | Setting for the minimum word length (`SMALLEST_WORD_SIZE` exists but can't be changed). | DONE |
 | F4 | Show the solution count / score; tap a word to highlight its path on the grid. | Partly DONE: word count shown in the toolbar subtitle. Score and path highlight: LATER |
+
+## Remaining / later
+
+| # | Item | Status |
+|---|------|--------|
+| L1 | Newer libraries are available (core-ktx 1.20, appcompat 1.8, material 1.14, lifecycle 2.11, compileSdk/targetSdk 37). They likely require compileSdk 37 and a newer AGP (9.x, which also changes how Kotlin is applied): do it as a separate toolchain upgrade. | LATER |
+| L2 | Lint: `android:onClick` in XML is discouraged (`UsingOnClickInXml`), `marginLeft`/`marginRight` duplicates (`RtlHardcoded`), no monochrome launcher icon (themed icons on Android 13+). Harmless. | LATER |
+| L3 | `tools/wordlist/additionnal_words.txt` is not read by `make_word_list.py`, and some of its words (e.g. "fioul") are not in `OUT_WORDS.txt`. Probably meant to be merged in. | LATER: owner's decision, it changes the dictionary |
 
 ## Log
 
@@ -54,3 +62,6 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
   results identical to a Python port of the original algorithm (87 words on a 4×4 board, 709 on a wrapped
   6×6 board); settings screen, timer validation (5 s rejected, 90 s accepted), rotation with a running
   timer, dark mode, landscape layout.
+- 2026-12-31: batch 3, cleanup: #10, #11, F1; safe dependency bumps (constraintlayout 2.2.2, test libs);
+  obsolete `tools:targetApi` removed. Lint: no errors. Checked on the emulator: 10 s timer reaches STOP,
+  vibrates (pattern seen in `dumpsys vibrator_manager`), keep-screen-on flag set while running and cleared after.
