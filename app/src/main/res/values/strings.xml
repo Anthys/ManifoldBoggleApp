@@ -6,6 +6,10 @@
     <string name="generate">Generate</string>
     <string name="solve">Solve</string>
     <string name="timer_stop">STOP</string>
+    <plurals name="words_found">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
 
     <!-- Settings -->
     <string name="pref_header_game">Game</string>

@@ -14,14 +14,17 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
 | 3 | Changing the time while the timer runs replaces the `CountDownTimer` without cancelling the old one, which then can't be stopped. | DONE: a single countdown, cancelled before any restart |
 | 4 | "Return on letters" / "Go through edges" checkboxes lose their check mark after rotation (the value itself is kept). | DONE: the toggles moved to the settings screen, so there are no menu check marks to get out of sync |
 | 5 | Settings (time, board size, rules) are not persisted across app restarts. | DONE: stored in SharedPreferences (`GameSettings`) |
+| 13 | After rotation the board size was restored but `NCOLS` was not, so e.g. a 5×5 board was solved as 5×4. | DONE: a single `gridSize`, saved with the grid |
+| 14 | Dark mode crashed the app on launch: the night theme had a window action bar (`DarkActionBar`) while `MainActivity` also sets its own toolbar. | DONE: night theme uses `NoActionBar` |
+| 15 | Landscape: the bottom row of the grid was cut off; letter sizes came from a fixed per-size table. Landscape button label was "GenerateL". | DONE: cells are square and sized from the grid's measured space (both orientations, any size); landscape grid constrained to the screen |
 
 ## Performance
 
 | # | Issue | Status |
 |---|-------|--------|
-| 6 | The whole dictionary (~950k entries in two `HashMap`s, ~100 MB) is loaded on the main thread on every launch *and every rotation*. Should load once, in the background, with a lighter structure (sorted word list + binary search for prefixes makes `OUT_PREFIX.txt`, 7 MB, unnecessary). | TODO |
-| 7 | `liste.txt` (4 MB), `make_word_list.py`, `additionnal_words.txt` are in `assets/` and ship inside the APK although unused at runtime. | TODO |
-| 8 | Solver concatenates arrays at every step (`solutions + ...`, `out + Pair`) and runs on the main thread; large boards with "Return on letters" can freeze the UI. | TODO |
+| 6 | The whole dictionary (~950k entries in two `HashMap`s, ~100 MB) is loaded on the main thread on every launch *and every rotation*. Should load once, in the background, with a lighter structure (sorted word list + binary search for prefixes makes `OUT_PREFIX.txt`, 7 MB, unnecessary). | DONE: `Dictionary` loads `OUT_WORDS.txt` once per process on a background thread into a sorted array; words and prefixes found by binary search. `OUT_PREFIX.txt` deleted. Java heap ≈ 21 MB after loading |
+| 7 | `liste.txt` (4 MB), `make_word_list.py`, `additionnal_words.txt` are in `assets/` and ship inside the APK although unused at runtime. | DONE: moved to `tools/wordlist/`; `make_word_list.py` now writes only the sorted `OUT_WORDS.txt` straight into the assets |
+| 8 | Solver concatenates arrays at every step (`solutions + ...`, `out + Pair`) and runs on the main thread; large boards with "Return on letters" can freeze the UI. | DONE: `Solver`: precomputed neighbour indices, visited flags, a `HashSet` of results; runs on `Dispatchers.Default`, Solve button disabled meanwhile, cancelled when a new grid is generated |
 
 ## Cleanup
 
@@ -30,8 +33,6 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
 | 9 | "Settings" menu item loads a hard-coded test grid; `SettingsActivity` is the untouched Android Studio template (email/sync prefs) and nothing opens it. | DONE: `SettingsActivity` is now the real settings screen (board size, timer, minimum word length, both rules); the test grid item is gone |
 | 10 | Dead code: `activity_main_prev.xml`, unused imports, many `Log.d("salut", …)`, menu titles like "TimerSeconds"/"BoardSize", hard-coded strings instead of `strings.xml`. | TODO |
 | 11 | Text sizes use `dp` instead of `sp`, so they ignore the system font-size setting. | TODO |
-| 13 | After rotation the board size was restored but `NCOLS` was not, so e.g. a 5×5 board was solved as 5×4. | DONE: a single `gridSize`, saved with the grid |
-| 14 | Dark mode crashed the app on launch: the night theme had a window action bar (`DarkActionBar`) while `MainActivity` also sets its own toolbar. | DONE: night theme uses `NoActionBar` |
 | 12 | Publishing blockers: `com.example.*` package is rejected by the Play Store; "Boggle" is a Hasbro trademark (app name). | WONTFIX for now: owner's decision, only matters if published |
 
 ## Feature ideas
@@ -41,7 +42,7 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
 | F1 | Vibrate when the timer ends. | TODO |
 | F2 | Keep the screen on while the timer runs. | DONE |
 | F3 | Setting for the minimum word length (`SMALLEST_WORD_SIZE` exists but can't be changed). | DONE |
-| F4 | Show the solution count / score; tap a word to highlight its path on the grid. | LATER |
+| F4 | Show the solution count / score; tap a word to highlight its path on the grid. | Partly DONE: word count shown in the toolbar subtitle. Score and path highlight: LATER |
 
 ## Log
 
@@ -49,3 +50,7 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
 - 2026-12-31: batch 1, bugs and settings: #1–5, #9, #13, #14, F2, F3. Settings changes are applied when
   returning to the main screen: a new board size generates a new grid, changed solver rules re-solve if the
   solutions were shown, a new timer value resets an idle timer.
+- 2026-12-31: batch 2, performance: #6–8, #15, word count (part of F4). Checked on the emulator: solver
+  results identical to a Python port of the original algorithm (87 words on a 4×4 board, 709 on a wrapped
+  6×6 board); settings screen, timer validation (5 s rejected, 90 s accepted), rotation with a running
+  timer, dark mode, landscape layout.

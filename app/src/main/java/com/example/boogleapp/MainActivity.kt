@@ -2,7 +2,6 @@ package com.example.boogleapp
 
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.SystemClock
@@ -11,8 +10,11 @@ import android.view.*
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
-import java.lang.Math.max
-import java.lang.Math.min
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 
@@ -84,10 +86,8 @@ class MainActivity : AppCompatActivity() {
         "A", "Q", "V", "T"
     )
 
-    private val sizesHashMap:HashMap<Int, Float> = HashMap<Int, Float>()
-
-    private var wordsHashMap:HashMap<String,Int> = HashMap<String,Int>()
-    private var prefixHashMap:HashMap<String,Int> = HashMap<String,Int>()
+    private lateinit var solveButton: Button
+    private var solveJob: Job? = null
     private var wordsFound = arrayOf<String>()
     private var solved = false
 
@@ -101,18 +101,19 @@ class MainActivity : AppCompatActivity() {
     private var timerEndAt = 0L
     private var timerFinished = false
 
-    inner class MyAdapter(private val context: Context, private val arrayList: Array<String>) : BaseAdapter() {
-        override fun getCount(): Int = arrayList.size
-        override fun getItem(position: Int): Any = arrayList[position]
+    /** Grid cells: square, sized from the space the grid has, letter scaled to the cell. */
+    inner class MyAdapter(private val context: Context, private val letters: Array<String>) : BaseAdapter() {
+        private val cellSize = (minOf(gridView.width, gridView.height) / gridSize).coerceAtLeast(1)
+
+        override fun getCount(): Int = letters.size
+        override fun getItem(position: Int): Any = letters[position]
         override fun getItemId(position: Int): Long = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val view = convertView ?: LayoutInflater.from(context).inflate(R.layout.mytextview, parent, false)
+            view.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellSize)
             val letter = view.findViewById<TextView>(R.id.letter)
-            letter.text = arrayList[position]
-
-            val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val size = sizesHashMap[gridSize + if (landscape) 100 else 0]
-            letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, size ?: 40f)
+            letter.text = letters[position]
+            letter.setTextSize(TypedValue.COMPLEX_UNIT_PX, cellSize * 0.6f)
             return view
         }
     }
@@ -184,27 +185,18 @@ class MainActivity : AppCompatActivity() {
         listView = findViewById(R.id.listWords);
         timerText = findViewById(R.id.timerText)
 
-        sizesHashMap[3] = 70.toFloat()
-        sizesHashMap[4] = 60.toFloat()
-        sizesHashMap[5] = 54.toFloat()
-        sizesHashMap[6] = 45.toFloat()
-        sizesHashMap[7] = 41.toFloat()
-
-        sizesHashMap[100+3] = 54.toFloat()
-        sizesHashMap[100+4] = 50.toFloat()
-        sizesHashMap[100+5] = 40.toFloat()
-        sizesHashMap[100+6] = 33.toFloat()
-        sizesHashMap[100+7] = 28.toFloat()
-
-        application.assets.open("OUT_WORDS.txt").bufferedReader().useLines {
-                lines -> lines.forEach { wordsHashMap.put(it, 1) }
+        solveButton = findViewById(R.id.button2)
+        // The grid's size settles after the first layout (system bar insets, rotation): resize the cells.
+        gridView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) gridView.post { refreshGridCells() }
         }
-        application.assets.open("OUT_PREFIX.txt").bufferedReader().useLines {
-                lines -> lines.forEach { prefixHashMap.put(it, 1) }
-        }
+
+        // Start loading the dictionary now (once per process) so that "Solve" is instant.
+        lifecycleScope.launch(Dispatchers.IO) { Dictionary.get(applicationContext) }
     }
 
     fun reset_grid(){
+        solveJob?.cancel()
         generate_grid()
         show_grid()
         clear_list_view()
@@ -243,8 +235,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun show_grid(){
-        gridView.numColumns = gridSize;
-        gridView.adapter = MyAdapter(this, letterGridValues)
+        gridView.numColumns = gridSize
+        refreshGridCells()
+    }
+
+    /** (Re)creates the grid cells; their size depends on the grid's measured size. */
+    private fun refreshGridCells() {
+        if (gridView.width > 0 && gridView.height > 0) {
+            gridView.adapter = MyAdapter(this, letterGridValues)
+        }
     }
 
     fun onClickGenerate(view: View){
@@ -317,75 +316,33 @@ class MainActivity : AppCompatActivity() {
 
     // ---- Solver ----
 
-    fun extending(prefix: String, path: Array<Pair<Int, Int>>): Array<String>{
-        var solutions = arrayOf<String>()
-        if (prefix.length >= settings.minWordLength && wordsHashMap.get(prefix) != null){
-            solutions = solutions + arrayOf(prefix.uppercase())
-        }
-        val curpair = path.last()
-        //Log.d("salut", "CUR_POS:"+curpair.toString())
-        for (pair in neighbors(curpair)){
-            if ((path.last() != pair) && (settings.returnLetters || !path.contains(pair))){
-                val prefix1 = prefix + letterGridValues.get(pair.first+pair.second*gridSize).lowercase()
-                //Log.d("salut", "TEST_PREFIX:"+prefix1)
-                if (prefixHashMap.get(prefix1) != null){
-                    solutions = solutions + extending(prefix1, path + arrayOf(pair))
+    fun solve_grid() {
+        solveJob?.cancel()
+        val grid = letterGridValues.clone()
+        val size = gridSize
+        val rules = settings
+        solveButton.isEnabled = false
+        solveJob = lifecycleScope.launch {
+            try {
+                val words = withContext(Dispatchers.Default) {
+                    val dictionary = Dictionary.get(applicationContext)
+                    Solver(dictionary, grid, size, rules.minWordLength,
+                        rules.returnLetters, rules.goThroughEdges).solve()
                 }
+                wordsFound = words.toTypedArray()
+                solved = true
+                show_solutions()
+            } finally {
+                solveButton.isEnabled = true
             }
         }
-        return solutions
-    }
-
-    fun neighbors(node:Pair<Int, Int>):Array<Pair<Int, Int>>{
-        var out = arrayOf<Pair<Int, Int>>()
-        val x = node.first
-        val y = node.second
-        if (!settings.goThroughEdges) {
-            for (i in max(0, x - 1) until min(x + 2, gridSize)) {
-                for (j in max(0, y - 1) until min(y + 2, gridSize)) {
-                    out = out + Pair(i, j)
-                }
-            }
-        }else{
-            for (i in x - 1 until x + 2) {
-                for (j in y - 1 until y + 2) {
-                    out = out + Pair(i.mod(gridSize), j.mod(gridSize))
-                }
-            }
-        }
-        //out.forEach { Log.d("salut", "NEIGHBORS_FOUND:"+it.toString()) }
-
-        return out
-    }
-
-    fun solve_grid(){
-        wordsFound = arrayOf<String>();
-
-        for (i in 0 until gridSize){
-            for (j in 0 until gridSize){
-                val startPos = Pair(i,j)
-                val letter = letterGridValues.get(i+j*gridSize).lowercase()
-                //Log.d("salut", "STARTING_LETTER:"+letter)
-                val cur_solutions = extending(letter, arrayOf(startPos))
-                //Log.d("salut", "END_LETTER_SOLUTIONS:"+cur_solutions.size.toString())
-                wordsFound = wordsFound + cur_solutions;
-            }
-
-        }
-        wordsFound.sort()
-        wordsFound.sortWith(compareByDescending { it.length })
-
-        solved = true
-        show_solutions()
     }
 
     fun show_solutions(){
-        val final = wordsFound.distinct()
-
-
-        var arrAdapt = ArrayAdapter(this, android.R.layout.simple_list_item_1 , final )
-
-        listView.setAdapter(arrAdapt);
+        listView.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, wordsFound)
+        supportActionBar?.subtitle =
+            if (solved) resources.getQuantityString(R.plurals.words_found, wordsFound.size, wordsFound.size)
+            else null
 
     }
 
@@ -397,5 +354,6 @@ class MainActivity : AppCompatActivity() {
         listView.setAdapter(arrAdapt);
         wordsFound = arrayOf<String>()
         solved = false
+        supportActionBar?.subtitle = null
     }
 }
