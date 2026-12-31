@@ -71,3 +71,6 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
   `applicationId` kept as `com.example.boogleapp` so installs update in place and keep their settings.
   Icon: a ring wrapped around the MOTS tiles (behind the grid, in front through the row gap, with an
   arrowhead) to show the wrap-around ("manifold") board.
+- 2026-12-31: F1 fix: on a Xiaomi (Android 16) the timer vibration was dropped (`ignored_for_settings`,
+  `usage: UNKNOWN`) because touch vibration was off. The vibration is now tagged as an alarm
+  (`VibrationAttributes.USAGE_ALARM` on Android 13+, `AudioAttributes.USAGE_ALARM` on 8–12).
