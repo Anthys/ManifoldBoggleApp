@@ -1,23 +1,19 @@
 package com.example.boogleapp
 
 import android.content.Context
-import android.content.DialogInterface
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.CountDownTimer
-import android.text.InputType.TYPE_CLASS_NUMBER
-import android.util.Log
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
-import org.w3c.dom.Text
-import java.io.File
 import java.lang.Math.max
 import java.lang.Math.min
-import java.util.concurrent.TimeUnit
+import java.util.Locale
 
 
 class MainActivity : AppCompatActivity() {
@@ -26,8 +22,6 @@ class MainActivity : AppCompatActivity() {
     lateinit var listView: ListView;
     lateinit var toolbar: Toolbar;
     lateinit var timerText: TextView;
-    lateinit var timer: CountDownTimer;
-    private var timerRunning = false;
 
     val diceSet = arrayOf(
         "AAEIOT",
@@ -95,56 +89,42 @@ class MainActivity : AppCompatActivity() {
     private var wordsHashMap:HashMap<String,Int> = HashMap<String,Int>()
     private var prefixHashMap:HashMap<String,Int> = HashMap<String,Int>()
     private var wordsFound = arrayOf<String>()
+    private var solved = false
 
-    private var NROWS = 4;
-    private var NCOLS = 4;
-    private var SMALLEST_WORD_SIZE = 3;
-    private var RETURN_LETTERS = false;
-    private var GO_THROUGH_EDGES = false;
-    private var TIMER_SECONDS = 3*60.toLong();
+    /** Settings currently applied to the board/timer; compared with stored ones in onResume. */
+    private lateinit var settings: GameSettings
+    /** Size of the board currently displayed (may differ from settings until onResume applies them). */
+    private var gridSize = 4
+
+    private var countDown: CountDownTimer? = null
+    /** elapsedRealtime() at which the running timer ends; 0 when the timer is idle. */
+    private var timerEndAt = 0L
+    private var timerFinished = false
 
     inner class MyAdapter(private val context: Context, private val arrayList: Array<String>) : BaseAdapter() {
-        private lateinit var letter: TextView
-        override fun getCount(): Int {
-            return arrayList.size
-        }
-        override fun getItem(position: Int): Any {
-            return position
-        }
-        override fun getItemId(position: Int): Long {
-            return position.toLong()
-        }
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View? {
-            var convertView = convertView
-            convertView = LayoutInflater.from(context).inflate(R.layout.mytextview, parent, false)
-            letter = convertView.findViewById(R.id.letter)
+        override fun getCount(): Int = arrayList.size
+        override fun getItem(position: Int): Any = arrayList[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val view = convertView ?: LayoutInflater.from(context).inflate(R.layout.mytextview, parent, false)
+            val letter = view.findViewById<TextView>(R.id.letter)
             letter.text = arrayList[position]
 
-            var delta_index = 0;
-            var orientation = getResources().getConfiguration().orientation;
-            if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                delta_index = 100;
-            }
-
-            var size = sizesHashMap[NROWS+delta_index]
-            if (size is Float) {
-                letter.setTextSize(size)
-            }else{
-                letter.setTextSize((70-(NROWS-3)*12).toFloat())
-            }
-            return convertView
+            val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val size = sizesHashMap[gridSize + if (landscape) 100 else 0]
+            letter.setTextSize(TypedValue.COMPLEX_UNIT_SP, size ?: 40f)
+            return view
         }
     }
 
-    override fun onSaveInstanceState(outState: Bundle){
-        outState.putInt("boardSize", NROWS);
-        outState.putInt("smallestWordSize", SMALLEST_WORD_SIZE);
-        outState.putBoolean("returnLetters", RETURN_LETTERS);
-        outState.putBoolean("goThroughEdges", GO_THROUGH_EDGES);
-        outState.putLong("timeSeconds", TIMER_SECONDS);
-        outState.putStringArray("wordsFound", wordsFound);
-        outState.putStringArray("gridLetters", letterGridValues);
-        super.onSaveInstanceState(outState);
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("gridSize", gridSize)
+        outState.putStringArray("gridLetters", letterGridValues)
+        outState.putStringArray("wordsFound", wordsFound)
+        outState.putBoolean("solved", solved)
+        outState.putLong("timerEndAt", timerEndAt)
+        outState.putBoolean("timerFinished", timerFinished)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -152,31 +132,48 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         applySystemBarInsets(findViewById(R.id.toolbar))
 
+        settings = GameSettings.load(this)
         setupAll()
 
-        if(savedInstanceState != null){
-            Log.d("salut", "RELOAD")
-            var a = savedInstanceState.getStringArray("gridLetters")
-            if (a != null) {
-                letterGridValues = a
-            };
-            var b = savedInstanceState.getStringArray("wordsFound")
-            if (b != null) {
-                wordsFound = b
-            };
-            NROWS = savedInstanceState.getInt("boardSize");
-
-            SMALLEST_WORD_SIZE = savedInstanceState.getInt("smallestWordSize");
-            RETURN_LETTERS= savedInstanceState.getBoolean("returnLetters");
-            GO_THROUGH_EDGES= savedInstanceState.getBoolean("goThroughEdges");
-            TIMER_SECONDS = savedInstanceState.getLong("timeSeconds");
-
+        val letters = savedInstanceState?.getStringArray("gridLetters")
+        if (savedInstanceState != null && letters != null) {
+            gridSize = savedInstanceState.getInt("gridSize", settings.boardSize)
+            letterGridValues = letters
+            wordsFound = savedInstanceState.getStringArray("wordsFound") ?: arrayOf()
+            solved = savedInstanceState.getBoolean("solved")
             show_grid()
             show_solutions()
-        }else{
-            firstLaunch()
+            timerEndAt = savedInstanceState.getLong("timerEndAt")
+            timerFinished = savedInstanceState.getBoolean("timerFinished")
+            restoreTimer()
+        } else {
+            gridSize = settings.boardSize
+            reset_grid()
+            resetTimer()
         }
+    }
 
+    override fun onResume() {
+        super.onResume()
+        // Apply changes made in the settings screen.
+        val old = settings
+        settings = GameSettings.load(this)
+        if (settings.boardSize != gridSize) {
+            gridSize = settings.boardSize
+            reset_grid()
+        } else if (solved && (settings.minWordLength != old.minWordLength ||
+                    settings.returnLetters != old.returnLetters ||
+                    settings.goThroughEdges != old.goThroughEdges)) {
+            solve_grid()
+        }
+        if (settings.timerSeconds != old.timerSeconds && timerEndAt == 0L && !timerFinished) {
+            resetTimer()
+        }
+    }
+
+    override fun onDestroy() {
+        countDown?.cancel()
+        super.onDestroy()
     }
 
     fun setupAll(){
@@ -186,8 +183,6 @@ class MainActivity : AppCompatActivity() {
         gridView = findViewById(R.id.letterGrid);
         listView = findViewById(R.id.listWords);
         timerText = findViewById(R.id.timerText)
-
-        init_timer()
 
         sizesHashMap[3] = 70.toFloat()
         sizesHashMap[4] = 60.toFloat()
@@ -201,41 +196,12 @@ class MainActivity : AppCompatActivity() {
         sizesHashMap[100+6] = 33.toFloat()
         sizesHashMap[100+7] = 28.toFloat()
 
-
-        Log.d("salut", "ReadWordsBegin")
-
-        val file_name_WORDS = "OUT_WORDS.txt"
-        val bufferReader_WORDS = application.assets.open(file_name_WORDS).bufferedReader()
-        val data_WORDS = bufferReader_WORDS.useLines {
+        application.assets.open("OUT_WORDS.txt").bufferedReader().useLines {
                 lines -> lines.forEach { wordsHashMap.put(it, 1) }
         }
-        //lineList.forEach { Log.d("salut",">  " + it) }
-        Log.d("salut", "ReadWordsDone")
-
-        Log.d("salut", "ReadPrefixBegin")
-
-        val file_name_PREFIX = "OUT_PREFIX.txt"
-        val bufferReader_PREFIX = application.assets.open(file_name_PREFIX).bufferedReader()
-        val data_PREFIX = bufferReader_PREFIX.useLines {
+        application.assets.open("OUT_PREFIX.txt").bufferedReader().useLines {
                 lines -> lines.forEach { prefixHashMap.put(it, 1) }
         }
-        //lineList.forEach { Log.d("salut",">  " + it) }
-        Log.d("salut", "ReadPrefixDone")
-
-        Log.d("salut", wordsHashMap["habile"].toString())
-        Log.d("salut", wordsHashMap["dkshqgui"].toString())
-
-    }
-
-    fun firstLaunch(){
-        reset_grid()
-        //val file_name = "OUT_WORDS.txt"
-        //val bufferReader = application.assets.open(file_name).bufferedReader()
-        //val data = bufferReader.use {
-        //    it.readText()
-        //}
-        //Log.d("salut", data);
-
     }
 
     fun reset_grid(){
@@ -249,81 +215,36 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    override fun onOptionsItemSelected (item: MenuItem): Boolean{
-        val id = item.itemId
-
-        if (id == R.id.ReturnLetters){
-            RETURN_LETTERS = !RETURN_LETTERS;
-            Log.d("salut", RETURN_LETTERS.toString())
-            item.setChecked(RETURN_LETTERS)
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.action_settings) {
+            startActivity(Intent(this, SettingsActivity::class.java))
             return true
         }
-        if (id == R.id.GoThroughEdges){
-            GO_THROUGH_EDGES = !GO_THROUGH_EDGES;
-            Log.d("salut", GO_THROUGH_EDGES.toString())
-            item.setChecked(GO_THROUGH_EDGES)
-            return true
-        }
-        if (id==R.id.action_settings){
-            letterGridValues = testGrid.clone()
-            var arrAdapt = ArrayAdapter(this, R.layout.mytextview , letterGridValues )
-
-            gridView.setAdapter(arrAdapt);
-
-            clear_list_view();
-        }
-        if (id==R.id.setTime){
-            onClickChangeTime();
-        }
-        if (id==R.id.setBoardSize){
-            onClickSetBoardSize();
-        }
-        return false
-
-    }
-
-    fun initialize_timer_text(){
-        var txt = "%d:%02d"
-        txt = String.format(txt,
-            TimeUnit.SECONDS.toMinutes(TIMER_SECONDS),
-            TimeUnit.SECONDS.toSeconds(TIMER_SECONDS) -
-                    TimeUnit.MINUTES.toSeconds(TimeUnit.SECONDS.toMinutes(TIMER_SECONDS))
-        );
-        timerText.setText(txt)
+        return super.onOptionsItemSelected(item)
     }
 
     fun generate_grid(){
-        Log.d("salut", diceSet.joinToString())
         diceSet.shuffle()
-        Log.d("salut", diceSet.joinToString())
-        letterGridValues = Array(NROWS*NROWS){"0"}
-        if (NROWS == 4){
+        letterGridValues = Array(gridSize*gridSize){"0"}
+        if (gridSize == 4){
             for (i in letterGridValues.indices){
-                var curDice = diceSet.get(i)
-                val rnd_ind = (0..5).random()
-                letterGridValues[i] = curDice[rnd_ind].toString()
+                letterGridValues[i] = diceSet[i].random().toString()
             }
-        }else if (NROWS==5){
+        }else if (gridSize==5){
             diceSet5.shuffle()
             for (i in letterGridValues.indices){
-                var curDice = diceSet5.get(i)
-                val rnd_ind = (0..5).random()
-                letterGridValues[i] = curDice[rnd_ind].toString()
+                letterGridValues[i] = diceSet5[i].random().toString()
             }
         }else{
-            for (i in 0 until NROWS*NROWS){
-                val rnd_dice = diceSet.get((0..diceSet.size-1).random())
-                val rnd_ind = (0..5).random()
-                letterGridValues[i] = rnd_dice[rnd_ind].toString()
+            for (i in letterGridValues.indices){
+                letterGridValues[i] = diceSet.random().random().toString()
             }
         }
-
     }
 
     fun show_grid(){
-        gridView.numColumns = NROWS;
-        var arrAdapt = MyAdapter(this, letterGridValues)
-        gridView.setAdapter(arrAdapt);
+        gridView.numColumns = gridSize;
+        gridView.adapter = MyAdapter(this, letterGridValues)
     }
 
     fun onClickGenerate(view: View){
@@ -333,95 +254,79 @@ class MainActivity : AppCompatActivity() {
     fun onClickSolve(view: View){
         solve_grid()
     }
-    fun onClickTimer(view: View){
-        if (timerRunning) {
-            timer.cancel()
-            initialize_timer_text()
-            timerRunning = false
-        }else{
-            timerRunning = true
-            timer.start()
+
+    // ---- Timer ----
+
+    fun onClickTimer(view: View) {
+        if (timerEndAt != 0L || timerFinished) {
+            resetTimer()
+        } else {
+            timerEndAt = SystemClock.elapsedRealtime() + settings.timerSeconds * 1000
+            restoreTimer()
         }
     }
 
-    fun init_timer(){
-        timer = object: CountDownTimer((TIMER_SECONDS-1)*1000, 250) {
-            override fun onTick(millisUntilFinished: Long) {
+    /** Stops the timer and shows the full configured time. */
+    private fun resetTimer() {
+        countDown?.cancel()
+        countDown = null
+        timerEndAt = 0L
+        timerFinished = false
+        showTime(settings.timerSeconds * 1000)
+        updateKeepScreenOn()
+    }
 
-                var curmils = millisUntilFinished + 1000;
-
-                var txt = "%d:%02d"
-                txt = String.format(txt,
-                    TimeUnit.MILLISECONDS.toMinutes(curmils),
-                    TimeUnit.MILLISECONDS.toSeconds(curmils) -
-                            TimeUnit.MINUTES.toSeconds(TimeUnit.MILLISECONDS.toMinutes(curmils))
-                );
-                timerText.setText(txt)
-            }
-
-            override fun onFinish() {
-                timerText.setText("STOP")
+    /** Displays the timer state from timerEndAt / timerFinished, (re)starting the countdown if running. */
+    private fun restoreTimer() {
+        countDown?.cancel()
+        countDown = null
+        val remaining = timerEndAt - SystemClock.elapsedRealtime()
+        when {
+            timerFinished -> timerText.setText(R.string.timer_stop)
+            timerEndAt == 0L -> showTime(settings.timerSeconds * 1000)
+            remaining <= 0 -> onTimerFinished()
+            else -> {
+                showTime(remaining)
+                countDown = object : CountDownTimer(remaining, 250) {
+                    override fun onTick(millisUntilFinished: Long) = showTime(millisUntilFinished)
+                    override fun onFinish() = onTimerFinished()
+                }.start()
             }
         }
-        initialize_timer_text()
+        updateKeepScreenOn()
     }
 
-    fun onClickChangeTime(){
-        val builder = AlertDialog.Builder(this)
-        var input=EditText(this);
-        input.inputType = TYPE_CLASS_NUMBER;
-        builder.setTitle("Set time in seconds")
-        builder.setView(input)
-        //builder.setMessage("We have a message")
-        builder.setPositiveButton("OK", DialogInterface.OnClickListener(
-            function = fun (var1: DialogInterface, var2: Int) {
-                TIMER_SECONDS = input.getText().toString().toLong()
-                init_timer()
-            }
-            )
-        )
-
-        //builder.setPositiveButton(android.R.string.yes) { dialog, which ->
-        //    Toast.makeText(applicationContext,
-        //        android.R.string.yes, Toast.LENGTH_SHORT).show()
-        //}
-        builder.show()
-    };
-
-    fun onClickSetBoardSize(){
-        val builder = AlertDialog.Builder(this)
-        var input=EditText(this);
-        input.inputType = TYPE_CLASS_NUMBER;
-        builder.setTitle("Set board size (NROWS)")
-        builder.setView(input)
-        //builder.setMessage("We have a message")
-        builder.setPositiveButton("OK", DialogInterface.OnClickListener(
-            function = fun (var1: DialogInterface, var2: Int) {
-                NROWS = input.getText().toString().toInt()
-                NCOLS = NROWS;
-                reset_grid()
-            }
-        )
-        )
-
-        //builder.setPositiveButton(android.R.string.yes) { dialog, which ->
-        //    Toast.makeText(applicationContext,
-        //        android.R.string.yes, Toast.LENGTH_SHORT).show()
-        //}
-        builder.show()
-
+    private fun onTimerFinished() {
+        countDown = null
+        timerEndAt = 0L
+        timerFinished = true
+        timerText.setText(R.string.timer_stop)
+        updateKeepScreenOn()
     }
+
+    private fun showTime(millis: Long) {
+        val totalSeconds = (millis + 999) / 1000 // round up, so the display reaches 0:00 only at the end
+        timerText.text = String.format(Locale.ROOT, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+    }
+
+    /** Keeps the screen on while the timer runs. */
+    private fun updateKeepScreenOn() {
+        if (timerEndAt != 0L) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // ---- Solver ----
 
     fun extending(prefix: String, path: Array<Pair<Int, Int>>): Array<String>{
         var solutions = arrayOf<String>()
-        if (prefix.length >= SMALLEST_WORD_SIZE && wordsHashMap.get(prefix) != null){
+        if (prefix.length >= settings.minWordLength && wordsHashMap.get(prefix) != null){
             solutions = solutions + arrayOf(prefix.uppercase())
         }
         val curpair = path.last()
         //Log.d("salut", "CUR_POS:"+curpair.toString())
         for (pair in neighbors(curpair)){
-            if ((path.last() != pair) && (RETURN_LETTERS || !path.contains(pair))){
-                val prefix1 = prefix + letterGridValues.get(pair.first+pair.second*NROWS).lowercase()
+            if ((path.last() != pair) && (settings.returnLetters || !path.contains(pair))){
+                val prefix1 = prefix + letterGridValues.get(pair.first+pair.second*gridSize).lowercase()
                 //Log.d("salut", "TEST_PREFIX:"+prefix1)
                 if (prefixHashMap.get(prefix1) != null){
                     solutions = solutions + extending(prefix1, path + arrayOf(pair))
@@ -435,16 +340,16 @@ class MainActivity : AppCompatActivity() {
         var out = arrayOf<Pair<Int, Int>>()
         val x = node.first
         val y = node.second
-        if (!GO_THROUGH_EDGES) {
-            for (i in max(0, x - 1) until min(x + 2, NCOLS)) {
-                for (j in max(0, y - 1) until min(y + 2, NROWS)) {
+        if (!settings.goThroughEdges) {
+            for (i in max(0, x - 1) until min(x + 2, gridSize)) {
+                for (j in max(0, y - 1) until min(y + 2, gridSize)) {
                     out = out + Pair(i, j)
                 }
             }
         }else{
             for (i in x - 1 until x + 2) {
                 for (j in y - 1 until y + 2) {
-                    out = out + Pair(i.mod(NCOLS), j.mod(NROWS))
+                    out = out + Pair(i.mod(gridSize), j.mod(gridSize))
                 }
             }
         }
@@ -455,12 +360,11 @@ class MainActivity : AppCompatActivity() {
 
     fun solve_grid(){
         wordsFound = arrayOf<String>();
-        Log.d("salut", letterGridValues.toString())
 
-        for (i in 0 until NROWS){
-            for (j in 0 until NCOLS){
+        for (i in 0 until gridSize){
+            for (j in 0 until gridSize){
                 val startPos = Pair(i,j)
-                val letter = letterGridValues.get(i+j*NROWS).lowercase()
+                val letter = letterGridValues.get(i+j*gridSize).lowercase()
                 //Log.d("salut", "STARTING_LETTER:"+letter)
                 val cur_solutions = extending(letter, arrayOf(startPos))
                 //Log.d("salut", "END_LETTER_SOLUTIONS:"+cur_solutions.size.toString())
@@ -471,8 +375,8 @@ class MainActivity : AppCompatActivity() {
         wordsFound.sort()
         wordsFound.sortWith(compareByDescending { it.length })
 
+        solved = true
         show_solutions()
-
     }
 
     fun show_solutions(){
@@ -492,5 +396,6 @@ class MainActivity : AppCompatActivity() {
 
         listView.setAdapter(arrAdapt);
         wordsFound = arrayOf<String>()
+        solved = false
     }
 }

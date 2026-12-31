@@ -1,20 +1,21 @@
 <resources>
     <string name="app_name">BoggleApp</string>
-    <string name="title_activity_settings">SettingsActivity</string>
-
-    <!-- Preference Titles -->
-    <string name="messages_header">Messages</string>
-    <string name="sync_header">Sync</string>
-
-    <!-- Messages Preferences -->
-    <string name="signature_title">Your signature</string>
-    <string name="reply_title">Default reply action</string>
-
-    <!-- Sync Preferences -->
-    <string name="sync_title">Sync email periodically</string>
-    <string name="attachment_title">Download incoming attachments</string>
-    <string name="attachment_summary_on">Automatically download attachments for incoming emails
-    </string>
-    <string name="attachment_summary_off">Only download attachments when manually requested</string>
+    <string name="title_activity_settings">Settings</string>
     <string name="action_settings">Settings</string>
+
+    <string name="generate">Generate</string>
+    <string name="solve">Solve</string>
+    <string name="timer_stop">STOP</string>
+
+    <!-- Settings -->
+    <string name="pref_header_game">Game</string>
+    <string name="pref_header_solver">Solver</string>
+    <string name="pref_board_size">Board size</string>
+    <string name="pref_timer_seconds">Timer (seconds)</string>
+    <string name="timer_seconds_invalid">Enter a number of seconds between %1$d and %2$d</string>
+    <string name="pref_min_word_length">Minimum word length</string>
+    <string name="pref_return_letters">Return on letters</string>
+    <string name="pref_return_letters_summary">A word may use the same letter more than once</string>
+    <string name="pref_go_through_edges">Go through edges</string>
+    <string name="pref_go_through_edges_summary">The board wraps around: opposite edges are neighbours</string>
 </resources>

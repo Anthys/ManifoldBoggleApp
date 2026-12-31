@@ -1,34 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <PreferenceCategory app:title="@string/messages_header">
-
-        <EditTextPreference
-            app:key="signature"
-            app:title="@string/signature_title"
-            app:useSimpleSummaryProvider="true" />
+    <PreferenceCategory app:title="@string/pref_header_game">
 
         <ListPreference
-            app:defaultValue="reply"
-            app:entries="@array/reply_entries"
-            app:entryValues="@array/reply_values"
-            app:key="reply"
-            app:title="@string/reply_title"
+            app:defaultValue="4"
+            app:entries="@array/board_size_entries"
+            app:entryValues="@array/board_size_values"
+            app:key="board_size"
+            app:title="@string/pref_board_size"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            app:defaultValue="180"
+            app:key="timer_seconds"
+            app:title="@string/pref_timer_seconds"
             app:useSimpleSummaryProvider="true" />
 
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="@string/sync_header">
+    <PreferenceCategory app:title="@string/pref_header_solver">
+
+        <ListPreference
+            app:defaultValue="3"
+            app:entries="@array/min_word_length_values"
+            app:entryValues="@array/min_word_length_values"
+            app:key="min_word_length"
+            app:title="@string/pref_min_word_length"
+            app:useSimpleSummaryProvider="true" />
 
         <SwitchPreferenceCompat
-            app:key="sync"
-            app:title="@string/sync_title" />
+            app:defaultValue="false"
+            app:key="return_letters"
+            app:summary="@string/pref_return_letters_summary"
+            app:title="@string/pref_return_letters" />
 
         <SwitchPreferenceCompat
-            app:dependency="sync"
-            app:key="attachment"
-            app:summaryOff="@string/attachment_summary_off"
-            app:summaryOn="@string/attachment_summary_on"
-            app:title="@string/attachment_title" />
+            app:defaultValue="false"
+            app:key="go_through_edges"
+            app:summary="@string/pref_go_through_edges_summary"
+            app:title="@string/pref_go_through_edges" />
 
     </PreferenceCategory>
 
