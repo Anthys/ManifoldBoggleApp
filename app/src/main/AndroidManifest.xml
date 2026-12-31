@@ -9,7 +9,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.BoogleApp">
+        android:theme="@style/Theme.ManifoldBoggle">
         <activity
             android:name=".SettingsActivity"
             android:label="@string/title_activity_settings"

@@ -15,5 +15,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "BoggleApp"
+rootProject.name = "ManifoldBoggleApp"
 include ':app'

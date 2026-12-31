@@ -67,3 +67,7 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
   vibrates (pattern seen in `dumpsys vibrator_manager`), keep-screen-on flag set while running and cleared after.
 - 2026-12-31: new app icon: vector adaptive icon (four letter tiles spelling MOTS on the app's purple),
   monochrome layer for themed icons, layer-list fallback for Android 5–7; old template PNGs removed.
+- 2026-12-31: app renamed "Manifold Boggle App" (label, Gradle project, theme `Theme.ManifoldBoggle`);
+  `applicationId` kept as `com.example.boogleapp` so installs update in place and keep their settings.
+  Icon: a ring wrapped around the MOTS tiles (behind the grid, in front through the row gap, with an
+  arrowhead) to show the wrap-around ("manifold") board.
