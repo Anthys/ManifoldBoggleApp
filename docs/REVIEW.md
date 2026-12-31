@@ -49,7 +49,7 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
 | # | Item | Status |
 |---|------|--------|
 | L1 | Newer libraries are available (core-ktx 1.20, appcompat 1.8, material 1.14, lifecycle 2.11, compileSdk/targetSdk 37). They likely require compileSdk 37 and a newer AGP (9.x, which also changes how Kotlin is applied): do it as a separate toolchain upgrade. | LATER |
-| L2 | Lint: `android:onClick` in XML is discouraged (`UsingOnClickInXml`), `marginLeft`/`marginRight` duplicates (`RtlHardcoded`), no monochrome launcher icon (themed icons on Android 13+). Harmless. | LATER |
+| L2 | Lint: `android:onClick` in XML is discouraged (`UsingOnClickInXml`), `marginLeft`/`marginRight` duplicates (`RtlHardcoded`). Harmless. (The missing monochrome launcher icon is fixed: see the 2026-12-31 icon entry.) | LATER |
 | L3 | `tools/wordlist/additionnal_words.txt` is not read by `make_word_list.py`, and some of its words (e.g. "fioul") are not in `OUT_WORDS.txt`. Probably meant to be merged in. | LATER: owner's decision, it changes the dictionary |
 
 ## Log
@@ -65,3 +65,5 @@ Status: `TODO` · `DONE` · `WONTFIX` (with reason) · `LATER`
 - 2026-12-31: batch 3, cleanup: #10, #11, F1; safe dependency bumps (constraintlayout 2.2.2, test libs);
   obsolete `tools:targetApi` removed. Lint: no errors. Checked on the emulator: 10 s timer reaches STOP,
   vibrates (pattern seen in `dumpsys vibrator_manager`), keep-screen-on flag set while running and cleared after.
+- 2026-12-31: new app icon: vector adaptive icon (four letter tiles spelling MOTS on the app's purple),
+  monochrome layer for themed icons, layer-list fallback for Android 5–7; old template PNGs removed.
